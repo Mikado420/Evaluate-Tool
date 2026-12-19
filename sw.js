@@ -1,7 +1,7 @@
 /* 評価ツール Service Worker
    方針：アプリ本体は「ネット優先」。つながっていれば常に最新版を取得し、
    オフラインのときだけ保存済みのコピーを使う。これで更新が止まらない。 */
-const VERSION = '2026.12.19-4';
+const VERSION = '2026.12.19-5';
 const CACHE = 'evaltool-' + VERSION;
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

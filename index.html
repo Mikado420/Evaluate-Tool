@@ -158,7 +158,10 @@ body.loaded #app{display:grid}body.loaded #start{display:none}
 .rk.top{color:var(--accInk)}
 .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:4px 0}
 .op{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;padding:2px 0;text-align:start;min-height:30px;justify-content:center;touch-action:pan-y}
-.op+.op{border-top:1px dashed var(--line)}
+.mrow{display:flex;align-items:center;gap:2px;width:100%}
+.mrow .op{flex:1;min-width:0}
+.mrow+.mrow{border-top:1px dashed var(--line)}
+.compact .fav{height:32px}
 .tt{font-size:13.5px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;display:flex;align-items:center;gap:4px;width:100%}
 .tt .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nm{font-size:11.5px;color:var(--sub);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -342,7 +345,7 @@ function ic(n,sz=18,o={}){
 }
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 
-const VERSION='2026.12.19-4';
+const VERSION='2026.12.19-5';
 let savedAt=0,saveFailed=false,pendingUpdate=null,T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
 
 /* ================= CSV ================= */
@@ -550,8 +553,8 @@ function renderRank(c){
   if(!S.order.length){L.innerHTML=`<div class="empty">${ic('grip',40,{fill:true,sw:1})}<b>ここに曲をドラッグ</b>左の未評価から、良いと思う順に並べていきます</div>`;return}
   L.innerHTML=S.order.map((g,i)=>{
     const sc=c.v[i],rk=c.rank[g[0]],lk=lockOf(g)!=null,bad=g.some(id=>needComment(id,sc));
-    const ops=g.map(id=>{const s=SM[id],m=meta(s),fv=S.fav[id];
-      return `<button class="op" data-open="${esc(id)}"><span class="tt">${fv?`<span style="color:var(--acc)">${ic('star',13,{fill:true,sw:1.6,label:'お気に入り'})}</span>`:''}<span class="t">${esc(s.title)}</span>${needComment(id,sc)?`<span style="color:var(--ng)">${ic('msg',13,{label:'コメント不足'})}</span>`:''}</span>${m?`<span class="nm">${esc(m)}</span>`:''}</button>`}).join('');
+    const ops=g.map(id=>{const s=SM[id],m=meta(s);
+      return `<div class="mrow"><button class="op" data-open="${esc(id)}"><span class="tt"><span class="t">${esc(s.title)}</span>${needComment(id,sc)?`<span style="color:var(--ng)">${ic('msg',13,{label:'コメント不足'})}</span>`:''}</span>${m?`<span class="nm">${esc(m)}</span>`:''}</button>${favBtn(id)}</div>`}).join('');
     return `<div class="card grp${g.length>1?' tieg':''}${bad?' bad':''}" data-g="${i}"><span class="strip" style="background:${band(sc)}"></span><span class="rk${rk<=3?' top':''}">${rk}</span><div class="body">${g.length>1?`<span class="tie">同点 ×${g.length}</span>`:''}${ops}</div><span class="sc">${lk?`<span class="lk">${ic('lock',13,{label:'固定'})}</span>`:''}${fmt(sc)}</span><button class="grip" data-src="rank:${i}" aria-label="${esc(SM[g[0]].title)}を移動（ドラッグ、または上下キー）">${ic('grip',17,{fill:true,sw:1})}</button></div>`;
   }).join('');
 }
