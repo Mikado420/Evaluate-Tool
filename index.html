@@ -54,6 +54,9 @@ svg.i{display:block;flex:none}
 .hb{width:36px;height:36px;border:0;border-radius:9px;background:transparent;color:var(--headInk);display:flex;align-items:center;justify-content:center}
 .hb:disabled{opacity:.35;cursor:default}
 .hb:not(:disabled):hover{background:var(--head2)}
+#btnSave{width:auto;padding:0 6px;gap:4px;font-size:11px;color:#4fd39b;white-space:nowrap}
+#btnSave.ng{color:#ff8fb5}
+@media(max-width:760px){#btnSave span{display:none}}
 #btnSubmit{height:34px;padding:0 14px;border:0;border-radius:17px;background:var(--acc);color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px;white-space:nowrap}
 @media(max-width:640px){#hd .ttl span,.hchip.rng{display:none}#hd{gap:6px}}
 @media(max-width:480px){#hd .ttl,.hchip small{display:none}.hb{width:32px}#btnSubmit{padding:0 11px}}
@@ -68,6 +71,7 @@ svg.i{display:block;flex:none}
 <div style="flex:1" id="hdSpacer"></div>
 <button class="hb" id="btnUndo" aria-label="元に戻す" disabled></button>
 <button class="hb" id="btnRedo" aria-label="やり直す" disabled></button>
+<button class="hb" id="btnSave" aria-label="自動保存の状態"></button>
 <button class="hb" id="btnHelp" aria-label="使い方"></button>
 <button class="hb" id="btnSet" aria-label="設定" disabled></button>
 <button id="btnSubmit" disabled></button>
@@ -320,15 +324,18 @@ const P={
  down:'<path d="m6 9 6 6 6-6"/>',
  box:'<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
  restore:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
- trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'
+ trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+ cloud:'<path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19z"/><path d="m9.5 14 2 2 3.5-3.5"/>',
+ refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'
 };
 function ic(n,sz=18,o={}){
   const fill=o.fill?'currentColor':'none',sw=o.sw??2.1,lab=o.label?`role="img" aria-label="${esc(o.label)}"`:'aria-hidden="true"';
   return `<svg class="i" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${lab}>${P[n]}</svg>`;
 }
-const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 
-let T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
+const VERSION='2026.12.19-2';
+let savedAt=0,saveFailed=false,pendingUpdate=null,T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
 
 /* ================= CSV ================= */
 function parseCSV(text){
@@ -373,9 +380,24 @@ function load(text){
   $('tName').textContent=T.name;
   render();
   if(!LS.get('evaltool:coach'))openCoach();
+  else if(sv&&((sv.order||[]).length||(sv.excluded||[]).length||Object.keys(sv.comments||{}).length))toast('前回の続きから再開しました（自動保存）');
 }
 function fresh(){return{order:[],pool:T.songs.map(s=>s.id),excluded:[],fav:{},locks:{},fit:true,avoidLow:true,hi:T.max,lo:T.min,round:false,comments:{},memos:{},evaluator:'',compact:false}}
-function save(){if(T)LS.set('evaltool:'+T.id,JSON.stringify(S))}
+function save(){
+  if(!T)return;
+  const ok=LS.set('evaltool:'+T.id,JSON.stringify(S));
+  if(ok){savedAt=Date.now();saveFailed=false}
+  else if(!saveFailed){saveFailed=true;toast('自動保存できませんでした。ブラウザのプライベートモードや保存設定を確認してください')}
+  renderSaveState();
+}
+function renderSaveState(){
+  const b=$('btnSave');if(!b)return;
+  if(!T){b.hidden=true;return}b.hidden=false;
+  const t=savedAt?new Date(savedAt):null,hm=t?String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0'):'';
+  b.className='hb'+(saveFailed?' ng':'');
+  b.innerHTML=saveFailed?ic('alert',18,{sw:2.6})+'<span>未保存</span>':ic('cloud',19)+'<span>'+(hm?hm+' 保存':'保存')+'</span>';
+  b.setAttribute('aria-label',saveFailed?'自動保存できていません':'自動保存済み'+(hm?'（'+hm+'）':''));b.title=b.getAttribute('aria-label');
+}
 
 /* ================= 点数 ================= */
 const rnd=v=>S.round?Math.round(v):Math.round(v*10)/10;
@@ -713,11 +735,15 @@ document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:f
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.card'))e.preventDefault()});
 
 /* ================= トースト ================= */
-function toast(msg,withUndo){
-  const t=$('toast');t.querySelector('span').textContent=msg;t.querySelector('button').hidden=!withUndo;t.classList.add('on');
-  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),withUndo?5000:2200);
+let toastAct=null;
+function toast(msg,act){
+  /* act: true＝元に戻す / {label,fn,stay} */
+  const t=$('toast'),b=t.querySelector('button');t.querySelector('span').textContent=msg;
+  toastAct=act===true?{label:'元に戻す',fn:undo}:act||null;
+  b.hidden=!toastAct;if(toastAct)b.textContent=toastAct.label;t.classList.add('on');
+  clearTimeout(toastT);if(!(toastAct&&toastAct.stay))toastT=setTimeout(()=>t.classList.remove('on'),toastAct?5000:2400);
 }
-$('toast').querySelector('button').addEventListener('click',()=>{$('toast').classList.remove('on');undo()});
+$('toast').querySelector('button').addEventListener('click',()=>{$('toast').classList.remove('on');const a=toastAct;toastAct=null;a?.fn()});
 
 /* ================= モーダル ================= */
 function openModal(id){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('on'));$(id).classList.add('on');$('scrim').classList.add('on');setTimeout(()=>$(id).querySelector('button,input')?.focus(),30)}
@@ -771,7 +797,8 @@ ${T.low!=null?sw('sLow',S.avoidLow,T.low+'点未満をなるべく作らない',
 ${sw('sRound',S.round,'整数に丸める','曲数が多いと同点が出ます')}
 <div class="numrow"><label>1位 <input type="number" id="sHi" value="${fmt(c.ranked?c.hi:S.hi)}" min="${T.min}" max="${T.max}" step="${S.round?1:.1}" ${S.fit?'disabled':''}></label><label>最下位 <input type="number" id="sLo" value="${fmt(c.ranked?c.lo:S.lo)}" min="${T.min}" max="${T.max}" step="${S.round?1:.1}" ${S.fit?'disabled':''}></label><small class="hint" style="align-self:center">${S.fit?'自動フィット中':'範囲 '+T.min+'〜'+T.max}</small></div>
 <div class="srow"><div class="tx"><b>表示</b><small>コンパクトでは名義を隠して1行にします</small></div><div class="seg" role="group" aria-label="表示"><button data-sview="n" aria-pressed="${!S.compact}">通常</button><button data-sview="c" aria-pressed="${!!S.compact}">コンパクト</button></div></div>
-<div class="mbtns"><button id="sCoach">${ic('help',18)}使い方を見る</button><button id="sCsv">${ic('file',18)}別のCSVを読み込む</button><button class="danger" id="sReset">${ic('trash',18)}最初からやり直す</button></div>`;
+<div class="mbtns"><button id="sCoach">${ic('help',18)}使い方を見る</button><button id="sCsv">${ic('file',18)}別のCSVを読み込む</button><button class="danger" id="sReset">${ic('trash',18)}最初からやり直す</button></div>
+<p class="hint" style="margin-top:10px">バージョン ${VERSION} ・ 評価内容はこの端末のブラウザに自動保存されます${savedAt?'（最終保存 '+new Date(savedAt).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+'）':''}。更新があると自動で最新版に切り替わります。</p>`;
 }
 $('btnSet').addEventListener('click',()=>{if(!T)return;openModal('mSet');renderSettings(calc())});
 $('mSet').addEventListener('change',e=>{
@@ -825,7 +852,27 @@ for(const el of[$('drop'),document.body]){
 }
 $('btnStack').addEventListener('click',()=>{document.body.classList.add('stack');LS.set('evaltool:stack','1')});
 if(LS.get('evaltool:stack'))document.body.classList.add('stack');
+/* ================= 自動保存の補強・自動更新 ================= */
+$('btnSave').addEventListener('click',()=>{save();toast(saveFailed?'自動保存できていません':'評価内容は自動で保存されています')});
+addEventListener('pagehide',save);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else checkUpdate()});
+function busy(){const a=document.activeElement;return !!drag||!!press||(a&&/TEXTAREA|INPUT/.test(a.tagName)&&a.type!=='file'&&a.type!=='checkbox')}
+function applyUpdate(v){save();LS.set('evaltool:upd',v);location.replace(location.pathname+'?v='+encodeURIComponent(v)+location.hash)}
+function onUpdate(v){
+  if(LS.get('evaltool:upd')===v){pendingUpdate=null;toast('最新版を読み込めませんでした。少し待ってから再読み込みしてください',{label:'再読み込み',fn:()=>location.reload(),stay:true});return}
+  pendingUpdate=v;
+  if(busy()){toast('新しいバージョンがあります（入力が終わると更新します）',{label:'今すぐ更新',fn:()=>applyUpdate(v),stay:true});return}
+  toast('新しいバージョンに更新しています…');setTimeout(()=>{if(busy())return onUpdate(v);applyUpdate(v)},1200);
+}
+async function checkUpdate(){
+  if(!/^https?:$/.test(location.protocol))return;
+  try{const r=await fetch(new URL('version.json',location.href).href+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const j=await r.json();if(j&&j.version&&j.version!==VERSION)onUpdate(j.version)}catch(_){}
+}
+document.addEventListener('focusout',()=>{if(pendingUpdate)setTimeout(()=>{if(pendingUpdate&&!busy())onUpdate(pendingUpdate)},400)});
+setTimeout(checkUpdate,3000);setInterval(checkUpdate,5*60*1000);
 try{const last=LS.get('evaltool:last');if(last)load(last)}catch(_){}
+renderSaveState();
 }
 </script>
 </body>
