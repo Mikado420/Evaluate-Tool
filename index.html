@@ -334,7 +334,7 @@ function ic(n,sz=18,o={}){
 }
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 
-const VERSION='2026.12.19-2';
+const VERSION='2026.12.19-3';
 let savedAt=0,saveFailed=false,pendingUpdate=null,T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
 
 /* ================= CSV ================= */
@@ -365,7 +365,7 @@ function load(text){
     low:N(f.low_score_threshold),lowChars:N(f.low_score_comment_min_chars)??0,
     songs:recs.map(r=>({id:r.song_id,title:r.song_title,cn:r.contest_name,team:r.team_name,to:+r.team_order||0,mo:+r.team_member_order||0})).sort((a,b)=>a.to-b.to||a.mo-b.mo)};
   if(T.max<T.min)[T.min,T.max]=[T.max,T.min];
-  SM=Object.fromEntries(T.songs.map(s=>[s.id,s]));
+  SM=Object.fromEntries(T.songs.map((s,i)=>[s.id,Object.assign(s,{idx:i})]));
   let sv=null;try{sv=JSON.parse(LS.get('evaltool:'+T.id)||'null')}catch(e){}
   S=Object.assign(fresh(),sv||{});
   const seen=new Set(),ok=id=>SM[id]&&!seen.has(id)&&seen.add(id);
@@ -488,8 +488,10 @@ function mergeInto(ids,ti){const tg=S.order[ti];if(!tg)return;
 function splitOut(id){const i=gIndex(id);if(i<0||S.order[i].length<2)return;S.order[i]=S.order[i].filter(x=>x!==id);delete S.locks[id];S.order.splice(i+1,0,[id])}
 
 /* ================= 描画 ================= */
+function sortByCsv(a){return a.sort((x,y)=>SM[x].idx-SM[y].idx)}
 function render(){
   if(!T)return;
+  sortByCsv(S.pool);sortByCsv(S.excluded);
   const c=calc();
   renderHead(c);renderPool();renderRank(c);renderPanel(c);
   if($('mSubmit').classList.contains('on'))renderSubmit(c);
