@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>創作譜面大会 評価ツール</title>
 <meta name="description" content="創作譜面大会の採点者向け評価ツール。CSVを読み込み、未評価の曲を順位へドラッグすると点数が自動で割り振られます。">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#06222e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="評価ツール">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;700;800&display=swap" rel="stylesheet">
@@ -334,7 +342,7 @@ function ic(n,sz=18,o={}){
 }
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 
-const VERSION='2026.12.19-3';
+const VERSION='2026.12.19-4';
 let savedAt=0,saveFailed=false,pendingUpdate=null,T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
 
 /* ================= CSV ================= */
@@ -866,13 +874,21 @@ function onUpdate(v){
   if(busy()){toast('新しいバージョンがあります（入力が終わると更新します）',{label:'今すぐ更新',fn:()=>applyUpdate(v),stay:true});return}
   toast('新しいバージョンに更新しています…');setTimeout(()=>{if(busy())return onUpdate(v);applyUpdate(v)},1200);
 }
+let swReg=null;
 async function checkUpdate(){
   if(!/^https?:$/.test(location.protocol))return;
+  try{swReg?.update()}catch(_){}
   try{const r=await fetch(new URL('version.json',location.href).href+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
     const j=await r.json();if(j&&j.version&&j.version!==VERSION)onUpdate(j.version)}catch(_){}
 }
 document.addEventListener('focusout',()=>{if(pendingUpdate)setTimeout(()=>{if(pendingUpdate&&!busy())onUpdate(pendingUpdate)},400)});
 setTimeout(checkUpdate,3000);setInterval(checkUpdate,5*60*1000);
+addEventListener('pageshow',e=>{if(e.persisted)checkUpdate()});
+addEventListener('online',checkUpdate);
+/* PWA：ホーム画面に追加したときのオフライン対応。本体は常にネット優先で取得するので更新は止まらない */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(()=>{}));
+}
 try{const last=LS.get('evaltool:last');if(last)load(last)}catch(_){}
 renderSaveState();
 }
