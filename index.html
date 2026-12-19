@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>創作譜面大会 評価ツール</title>
+<meta name="description" content="創作譜面大会の採点者向け評価ツール。CSVを読み込み、未評価の曲を順位へドラッグすると点数が自動で割り振られます。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#dff1f7,#041a24);
+  --head:#06222e;--head2:#0d3242;--headInk:#dff1f7;--headSub:#9fd3e6;
+  --pool:light-dark(#c9e6f0,#0a2a38);
+  --rank:light-dark(#f2f9fb,#0c3040);
+  --card:light-dark(#ffffff,#123c4e);
+  --soft:light-dark(#dff1f7,#0a2a38);
+  --ink:light-dark(#06222e,#e6f4f9);
+  --sub:light-dark(#4a6a77,#9fbccb);
+  --line:light-dark(#b9d9e4,#245066);
+  --dash:light-dark(#8fb9c8,#3b6f86);
+  --acc:#ff2e7e;--accInk:light-dark(#c4155a,#ff8fb5);--tint:light-dark(#ffe0ec,#4a1830);
+  --ok:light-dark(#0b7a52,#4fd39b);--ng:light-dark(#c0123f,#ff6b93);--warn:light-dark(#a8650f,#f2b45c);
+  --b1:#ff2e7e;--b2:#ff8fb5;--b3:#7cc4dd;--b4:#3f7f96;--b5:#5a6e78;
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "M PLUS 1p",system-ui,sans-serif;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+svg.i{display:block;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#hd{height:48px;display:flex;align-items:center;gap:10px;padding:0 10px;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));background:var(--head);color:var(--headInk)}
+#hd .ttl{display:flex;flex-direction:column;line-height:1.15;max-width:200px}
+#hd .ttl b{font-size:14px}
+#hd .ttl span{font-size:10.5px;color:var(--headSub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hchips{display:flex;align-items:center;gap:10px;background:var(--head2);border-radius:9px;padding:4px 10px;white-space:nowrap}
+.hchip{display:flex;align-items:center;gap:3px}
+.hchip b{font-size:14px}.hchip small{font-size:10.5px;color:var(--headSub)}
+.hchip.ok small{color:#4fd39b}.hchip.ng small,.hchip.ng b{color:#ff8fb5}
+#prog{flex:1;display:flex;align-items:center;gap:6px;min-width:60px}
+#prog .bar{flex:1;height:6px;border-radius:3px;background:var(--head2);overflow:hidden}
+#prog .bar i{display:block;height:100%;background:var(--acc);border-radius:3px;transition:width .25s}
+#prog span{font-size:11px;white-space:nowrap}
+.hb{width:36px;height:36px;border:0;border-radius:9px;background:transparent;color:var(--headInk);display:flex;align-items:center;justify-content:center}
+.hb:disabled{opacity:.35;cursor:default}
+.hb:not(:disabled):hover{background:var(--head2)}
+#btnSubmit{height:34px;padding:0 14px;border:0;border-radius:17px;background:var(--acc);color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+@media(max-width:640px){#hd .ttl span,.hchip.rng{display:none}#hd{gap:6px}}
+@media(max-width:480px){#hd .ttl,.hchip small{display:none}.hb{width:32px}#btnSubmit{padding:0 11px}}
+</style>
+<header id="hd">
+<div class="ttl"><b>評価</b><span id="tName">CSVを読み込んでください</span></div>
+<div class="hchips" id="hChips" hidden>
+<div class="hchip" id="cAvg"><b>—</b><small>平均</small></div>
+<div class="hchip rng" id="cRange"><b>—</b><small>配点</small></div>
+</div>
+<div id="prog" hidden><div class="bar"><i style="width:0"></i></div><span>0/0</span></div>
+<div style="flex:1" id="hdSpacer"></div>
+<button class="hb" id="btnUndo" aria-label="元に戻す" disabled></button>
+<button class="hb" id="btnRedo" aria-label="やり直す" disabled></button>
+<button class="hb" id="btnHelp" aria-label="使い方"></button>
+<button class="hb" id="btnSet" aria-label="設定" disabled></button>
+<button id="btnSubmit" disabled></button>
+</header>
+
+<style>
+#start{position:absolute;inset:48px 0 0;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+#drop{width:min(560px,100%);background:var(--card);border:3px dashed var(--dash);border-radius:20px;padding:28px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+#drop.over{border-color:var(--acc);background:var(--tint)}
+#drop h1{margin:0;font-size:clamp(22px,4vw,30px);line-height:1.2;font-weight:800}
+#drop p{margin:0;color:var(--sub);font-size:14px}
+#drop label{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px;border-radius:12px;background:var(--acc);color:#fff;font-weight:800;cursor:pointer}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+#err{color:var(--ng);font-weight:700;min-height:1.5em}
+</style>
+<section id="start">
+<div id="drop">
+<svg class="i" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+<h1>創作譜面大会 評価ツール</h1>
+<p>大会用CSVを読み込むと、曲が「未評価」に並びます。<br>順位へ入れていくと、点数が自動で割り振られます。</p>
+<label for="file"><span id="fileIc"></span>CSVを選ぶ</label><input id="file" type="file" accept=".csv,text/csv">
+<p>ここにファイルをドロップしてもOK</p>
+<p id="err" role="alert"></p>
+</div>
+</section>
+
+<style>
+#app{position:absolute;inset:48px 0 0;display:none;grid-template-columns:minmax(0,38fr) minmax(0,62fr);gap:8px;padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom))}
+body.loaded #app{display:grid}body.loaded #start{display:none}
+.col{border-radius:14px;display:flex;flex-direction:column;min-height:0;position:relative}
+#poolCol{background:var(--pool)}#rankCol{background:var(--rank)}
+.colh{display:flex;align-items:center;gap:6px;padding:7px 8px 4px;flex-wrap:wrap}
+.colh b{font-size:14px}
+.bdg{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;font-weight:800}
+.bdg.dark{background:var(--ink);color:var(--bg)}
+.search{flex:1 1 120px;display:flex;align-items:center;gap:5px;background:var(--card);border:1.5px solid var(--line);border-radius:9px;padding:0 8px;height:32px;max-width:220px;margin-left:auto}
+.search input{flex:1;border:0;background:transparent;font-size:16px;height:100%;outline:none;padding:0}
+.search input::placeholder{color:var(--sub)}
+.fchips{display:flex;gap:5px;padding:0 8px 6px;overflow-x:auto;scrollbar-width:none}
+.fchip{flex:none;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);font-size:12px}
+.fchip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:flex;background:var(--soft);border-radius:8px;padding:2px;gap:2px;margin-left:auto}
+.seg button{border:0;background:transparent;border-radius:6px;padding:3px 10px;font-size:12px;color:var(--sub);min-height:28px}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:700}
+.needc{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:14px;border:1.5px solid var(--ng);color:var(--ng);background:var(--card);font-size:12px;font-weight:700}
+.list{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 10px;display:flex;flex-direction:column;gap:5px;position:relative}
+#rankList{gap:4px}
+#rankList.drop-end::after{content:"";display:block;height:4px;border-radius:2px;background:var(--acc);flex:none}
+#poolCol.drop-pool{outline:3px dashed var(--acc);outline-offset:-3px;background:var(--tint)}
+</style>
+<main id="app">
+<section class="col" id="poolCol" aria-label="未評価">
+<div class="colh"><b>未評価</b><span class="bdg" id="poolCount">0</span>
+<label class="search"><span id="searchIc"></span><input id="q" type="search" placeholder="検索" aria-label="曲名・名義で検索"></label></div>
+<div class="fchips" role="group" aria-label="絞り込み">
+<button class="fchip" data-f="all" aria-pressed="true">すべて</button>
+<button class="fchip" data-f="fav" aria-pressed="false"></button>
+<button class="fchip" data-f="exc" aria-pressed="false"></button>
+</div>
+<div class="list" id="poolList"></div>
+</section>
+<section class="col" id="rankCol" aria-label="順位">
+<div class="colh"><b>順位</b><span class="bdg dark" id="rankCount">0</span><span id="needC"></span>
+<div class="seg" role="group" aria-label="表示"><button data-view="n" aria-pressed="true">通常</button><button data-view="c" aria-pressed="false">コンパクト</button></div></div>
+<div class="list" id="rankList"></div>
+</section>
+</main>
+
+<style>
+.card{display:flex;align-items:center;gap:6px;background:var(--card);border-radius:9px;padding:0 4px 0 3px;min-height:46px;flex:none;position:relative;border:2px solid transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pc{border:1.5px dashed var(--dash);padding-left:8px}
+.compact .card{min-height:36px}
+.compact .nm{display:none}
+.strip{width:5px;align-self:stretch;margin:5px 0;border-radius:3px;flex:none}
+.rk{width:24px;text-align:center;font-size:14px;font-weight:800;flex:none}
+.rk.top{color:var(--accInk)}
+.body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:4px 0}
+.op{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;padding:2px 0;text-align:start;min-height:30px;justify-content:center;touch-action:pan-y}
+.op+.op{border-top:1px dashed var(--line)}
+.tt{font-size:13.5px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;display:flex;align-items:center;gap:4px;width:100%}
+.tt .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm{font-size:11.5px;color:var(--sub);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tie{font-size:10.5px;font-weight:800;color:#fff;background:var(--acc);border-radius:5px;padding:0 6px;width:max-content}
+.sc{font-size:16px;font-weight:800;min-width:46px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:none}
+.sc .lk{color:var(--accInk)}
+.fav{width:34px;height:40px;border:0;background:none;color:var(--acc);display:flex;align-items:center;justify-content:center;flex:none;padding:0}
+.grip{width:34px;height:38px;border:0;border-radius:8px;background:var(--soft);color:var(--sub);display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab;flex:none}
+.grp.bad{border-color:var(--ng)}
+.grp.tieg{box-shadow:3px 3px 0 var(--line)}
+.m-before{box-shadow:0 -4px 0 var(--acc)!important}
+.m-after{box-shadow:0 4px 0 var(--acc)!important}
+.m-merge{outline:3px dashed var(--acc);background:var(--tint)}
+.dragging{opacity:.35}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;color:var(--sub);padding:20px;font-size:13px}
+.empty b{color:var(--ink);font-size:15px}
+.exr{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:9px;padding:6px 6px 6px 10px;flex:none}
+.exr .body{padding:0}
+.sbtn{height:36px;padding:0 12px;border-radius:9px;border:1.5px solid var(--ink);background:var(--card);font-weight:700;font-size:12.5px;display:inline-flex;align-items:center;gap:5px;flex:none}
+#ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;display:none;width:min(320px,70vw);background:var(--acc);color:#fff;border-radius:11px;padding:7px 12px;box-shadow:0 14px 30px rgb(0 0 0/.35);transform-origin:20% 50%}
+#ghost b{display:block;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ghost span{font-size:12px}
+</style>
+<div id="ghost" aria-hidden="true"><b></b><span></span></div>
+
+<style>
+#scrim{position:fixed;inset:0;background:rgb(6 34 46/.45);z-index:40;display:none}
+#scrim.on{display:block}
+#panel{position:fixed;top:48px;right:0;bottom:0;width:min(420px,100%);background:var(--card);z-index:45;box-shadow:-10px 0 30px rgb(0 0 0/.25);transform:translateX(105%);transition:transform .2s;display:flex;flex-direction:column;padding:12px 14px;padding-right:max(14px,env(safe-area-inset-right));padding-bottom:max(12px,env(safe-area-inset-bottom));gap:8px;overflow-y:auto}
+#panel.on{transform:none}
+.ph{display:flex;align-items:flex-start;gap:6px}
+.ph .meta{font-size:12px;color:var(--sub)}
+.ph h2{margin:0;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tag{padding:0 8px;border-radius:6px;background:var(--soft);font-size:11.5px}
+.ib{width:40px;height:40px;border:0;background:none;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;color:var(--sub)}
+.ib.star{color:var(--acc)}
+.tabs{display:flex;background:var(--soft);border-radius:9px;padding:2px;gap:2px}
+.tabs button{flex:1;border:0;background:transparent;border-radius:7px;min-height:34px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;color:var(--sub)}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);font-weight:700}
+.tabs button:disabled{opacity:.4}
+.flabel{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.req{padding:0 6px;border-radius:4px;background:var(--ng);color:#fff;font-size:10.5px}
+.cnt{margin-left:auto;font-weight:400;font-size:12px;color:var(--sub)}
+.cnt.ng{color:var(--ng)}
+#panel textarea{width:100%;min-height:150px;flex:1;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px;line-height:1.55;background:var(--bg);resize:vertical}
+#panel textarea.ng{border:2px solid var(--ng)}
+.hint{font-size:12px;color:var(--sub);margin:0}
+.hint.ng{color:var(--ng)}
+.lockbox{display:flex;align-items:center;gap:10px;background:var(--rank);border-radius:12px;padding:10px 12px}
+.stepper{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:10px;background:var(--card)}
+.stepper button{width:40px;height:40px;border:0;background:none;display:flex;align-items:center;justify-content:center}
+.stepper input{width:64px;text-align:center;border:0;background:transparent;font-size:16px;font-weight:800;height:40px}
+.sw{position:relative;width:50px;height:30px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:15px;background:var(--line);transition:background .15s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:12px;background:#fff;transition:transform .15s;box-shadow:0 1px 3px rgb(0 0 0/.3)}
+.sw input:checked+span{background:var(--acc)}
+.sw input:checked+span::after{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+.sw input:disabled+span{opacity:.4}
+.pacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
+.pacts button{flex:1 1 140px;min-height:42px;border-radius:10px;border:1.5px solid var(--ink);background:var(--card);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
+.pacts .danger{border-color:var(--ng);color:var(--ng)}
+.pacts .pri{background:var(--acc);border-color:var(--acc);color:#fff}
+@media(max-height:460px){#panel textarea{min-height:96px}#panel{gap:6px;padding-top:8px}}
+@media(max-width:600px){#panel{top:auto;left:0;width:100%;height:min(86vh,640px);border-radius:20px 20px 0 0;transform:translateY(105%)}}
+</style>
+<div id="scrim"></div>
+<aside id="panel" role="dialog" aria-modal="true" aria-labelledby="pTitle" aria-hidden="true"></aside>
+
+<style>
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:50;width:min(600px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:0 18px 44px rgb(0 0 0/.35);display:none}
+.modal.on{display:block}
+.mh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.mh h2{margin:0;font-size:18px;flex:1}
+.srow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.srow .tx{flex:1}
+.srow .tx b{display:block;font-size:14px}
+.srow .tx small{font-size:12px;color:var(--sub)}
+.numrow{display:flex;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.numrow label{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.numrow input{width:84px;height:40px;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);text-align:center;font-size:16px}
+.numrow input:disabled{opacity:.5}
+.mbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.mbtns button{flex:1 1 150px;min-height:44px;border-radius:11px;border:1.5px solid var(--ink);background:var(--card);font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px}
+.mbtns .pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.mbtns .pri:disabled{background:var(--soft);border-color:var(--soft);color:var(--sub);cursor:not-allowed}
+.mbtns .danger{border-color:var(--ng);color:var(--ng)}
+.subtop{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.subtop .stats{flex:1;font-size:13px;line-height:1.8}
+.chk{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);width:100%;border-left:0;border-right:0;border-top:0;background:none;text-align:start}
+.chk .dot{width:22px;height:22px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
+.chk .tx{flex:1;font-size:14px;font-weight:700}
+.chk .dt{font-size:12px;color:var(--sub);text-align:right}
+.chk.ng .dt{color:var(--ng)}
+.sub-list{padding:4px 0 6px 32px;display:flex;flex-direction:column;gap:2px}
+.sub-list button{display:flex;justify-content:space-between;gap:8px;border:0;background:none;padding:4px 0;font-size:13px;text-align:start;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line)}
+.sub-list button span:last-child{color:var(--ng);text-decoration:none;flex:none}
+.fld{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.fld input{height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:16px}
+#outCsv{width:100%;min-height:120px;font:12px/1.4 ui-monospace,monospace;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:8px;margin-top:8px}
+details summary{cursor:pointer;font-size:13px;color:var(--sub);margin-top:10px;min-height:32px;display:flex;align-items:center}
+.coach{text-align:center}
+.coach svg.big{margin:6px auto 10px}
+.coach h3{margin:0 0 6px;font-size:18px}
+.coach p{margin:0;font-size:14px;color:var(--sub);line-height:1.7}
+.dots{display:flex;gap:6px;justify-content:center;margin:14px 0 4px}
+.dots i{width:8px;height:8px;border-radius:4px;background:var(--line)}
+.dots i.on{background:var(--acc)}
+</style>
+<div class="modal" id="mSubmit" role="dialog" aria-modal="true" aria-labelledby="mSubT"></div>
+<div class="modal" id="mSet" role="dialog" aria-modal="true" aria-labelledby="mSetT"></div>
+<div class="modal" id="mConfirm" role="alertdialog" aria-modal="true" aria-labelledby="mConT"></div>
+<div class="modal" id="mCoach" role="dialog" aria-modal="true" aria-labelledby="mCoachT"></div>
+
+<style>
+#toast{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translate(-50%,140%);z-index:55;background:var(--head);color:var(--headInk);border-radius:12px;min-height:44px;padding:0 6px 0 14px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 22px rgb(0 0 0/.3);transition:transform .2s;max-width:calc(100% - 24px)}
+#toast.on{transform:translate(-50%,0)}
+#toast span{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toast button{border:0;background:none;color:#ff8fb5;font-weight:800;font-size:13px;min-height:40px;padding:0 10px;flex:none}
+#rotate{position:fixed;inset:48px 0 0;z-index:30;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#rotate b{font-size:20px;line-height:1.4}
+#rotate p{margin:0;color:var(--sub);font-size:14px;line-height:1.6}
+#rotate button{min-height:46px;padding:0 18px;border-radius:12px;border:2px solid var(--ink);background:var(--card);font-weight:700}
+@media (orientation:portrait) and (max-width:760px){
+  body.loaded:not(.stack) #rotate{display:flex}
+  body.stack #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,58fr) minmax(0,42fr)}
+  body.stack #rankCol{order:-1}
+}
+</style>
+<div id="toast" role="status" aria-live="polite"><span></span><button hidden>元に戻す</button></div>
+<div id="rotate">
+<svg width="120" height="90" viewBox="0 0 120 90" aria-hidden="true"><rect x="10" y="10" width="40" height="70" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><rect x="58" y="34" width="56" height="34" rx="6" fill="#ff2e7e"/><path d="M40 6 C70 0 90 10 92 28" fill="none" stroke="currentColor" stroke-width="3"/><path d="M86 22 l6 7 6-8" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+<b>横向きにすると<br>左右2列で評価できます</b>
+<p>左の未評価から右の順位へ<br>ドラッグして入れていきます</p>
+<button id="btnStack">縦のまま使う（上下に並べる）</button>
+</div>
+
+<script>
+{
+/* ================= 基本 ================= */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P={
+ undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+ redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+ sliders:'<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+ help:'<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+ send:'<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+ star:'<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>',
+ grip:'<circle cx="9" cy="5" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="9" cy="19" r="1.3"/><circle cx="15" cy="5" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="15" cy="19" r="1.3"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',
+ x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ chev:'<path d="m9 18 6-6-6-6"/>',
+ alert:'<path d="M12 7v6M12 17h.01"/>',
+ msg:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+ pen:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+ lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ back:'<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v6"/>',
+ ban:'<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+ file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+ copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+ download:'<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ minus:'<path d="M5 12h14"/>',
+ link:'<path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/>',
+ unlink:'<path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 0 10h-2"/>',
+ up:'<path d="m18 15-6-6-6 6"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',
+ box:'<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
+ restore:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+ trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'
+};
+function ic(n,sz=18,o={}){
+  const fill=o.fill?'currentColor':'none',sw=o.sw??2.1,lab=o.label?`role="img" aria-label="${esc(o.label)}"`:'aria-hidden="true"';
+  return `<svg class="i" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${lab}>${P[n]}</svg>`;
+}
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+let T=null,S=null,SM={},hist=[],redo=[],openId=null,pTab='c',poolF='all',query='',fitCache={k:null},drag=null,suppressClick=false,toastT=null,coachStep=0;
+
+/* ================= CSV ================= */
+function parseCSV(text){
+  text=text.replace(/^\uFEFF/,'');const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c=='"'){if(text[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c=='"')q=true;else if(c==','){row.push(f);f=''}
+    else if(c=='\n'||c=='\r'){if(c=='\r'&&text[i+1]=='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=c}
+  if(f!==''||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.some(x=>x.trim()!==''));
+}
+const B=v=>String(v??'').trim().toUpperCase()==='TRUE';
+const N=v=>{v=String(v??'').trim();return v===''?null:Number(v)};
+
+function load(text){
+  const rows=parseCSV(text);if(rows.length<2)throw new Error('データ行がありません');
+  const h=rows[0].map(s=>s.trim());
+  for(const k of['tournament_id','song_id','song_title'])if(!h.includes(k))throw new Error('列「'+k+'」がありません');
+  const recs=rows.slice(1).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]??'']))).filter(r=>r.song_id);
+  if(!recs.length)throw new Error('曲がありません');
+  const f=recs[0];
+  T={ver:f.format_version||'',id:f.tournament_id,name:f.tournament_name||'大会',team:B(f.team_mode),useCN:f.use_contest_names===undefined?true:B(f.use_contest_names),
+    commentReq:B(f.comment_requested),min:N(f.min_score)??0,max:N(f.max_score)??100,
+    ties:(f.allow_ties??'')===''?true:B(f.allow_ties),maxTie:N(f.max_tie_count),
+    avgMin:N(f.evaluator_average_min),avgMax:N(f.evaluator_average_max),sdMin:N(f.evaluator_stddev_min),sdMax:N(f.evaluator_stddev_max),
+    low:N(f.low_score_threshold),lowChars:N(f.low_score_comment_min_chars)??0,
+    songs:recs.map(r=>({id:r.song_id,title:r.song_title,cn:r.contest_name,team:r.team_name,to:+r.team_order||0,mo:+r.team_member_order||0})).sort((a,b)=>a.to-b.to||a.mo-b.mo)};
+  if(T.max<T.min)[T.min,T.max]=[T.max,T.min];
+  SM=Object.fromEntries(T.songs.map(s=>[s.id,s]));
+  let sv=null;try{sv=JSON.parse(LS.get('evaltool:'+T.id)||'null')}catch(e){}
+  S=Object.assign(fresh(),sv||{});
+  const seen=new Set(),ok=id=>SM[id]&&!seen.has(id)&&seen.add(id);
+  S.order=(S.order||[]).map(g=>g.filter(ok)).filter(g=>g.length);
+  S.excluded=(S.excluded||[]).filter(ok);
+  S.pool=(S.pool||[]).filter(ok);
+  T.songs.forEach(s=>{if(!seen.has(s.id))S.pool.push(s.id)});
+  for(const id in S.locks)if(!SM[id])delete S.locks[id];
+  hist=[];redo=[];openId=null;fitCache={k:null};poolF='all';query='';$('q').value='';
+  LS.set('evaltool:last',text);
+  document.body.classList.add('loaded');
+  $('tName').textContent=T.name;
+  render();
+  if(!LS.get('evaltool:coach'))openCoach();
+}
+function fresh(){return{order:[],pool:T.songs.map(s=>s.id),excluded:[],fav:{},locks:{},fit:true,avoidLow:true,hi:T.max,lo:T.min,round:false,comments:{},memos:{},evaluator:'',compact:false}}
+function save(){if(T)LS.set('evaltool:'+T.id,JSON.stringify(S))}
+
+/* ================= 点数 ================= */
+const rnd=v=>S.round?Math.round(v):Math.round(v*10)/10;
+const fmt=v=>v==null?'—':(S.round?String(Math.round(v)):v.toFixed(1));
+const lockOf=g=>{const id=g.find(x=>S.locks[x]!=null);return id==null?null:S.locks[id]};
+function gvals(order,hi,lo){
+  const G=order.length,an=[];if(!G)return[];
+  order.forEach((g,i)=>{const l=lockOf(g);if(l!=null)an.push([i,l])});
+  if(!an.length||an[0][0]!==0)an.unshift([0,hi]);
+  if(G>1&&an[an.length-1][0]!==G-1)an.push([G-1,lo]);
+  const v=[];
+  for(let i=0;i<G;i++){let a=null,b=null;for(const x of an){if(x[0]<=i)a=x;if(x[0]>=i&&!b)b=x}
+    const val=a[0]===b[0]?a[1]:a[1]+(b[1]-a[1])*(i-a[0])/(b[0]-a[0]);
+    v.push(rnd(Math.min(T.max,Math.max(T.min,val))))}
+  return v;
+}
+function stat(order,v){
+  const vals=[];order.forEach((g,i)=>g.forEach(()=>vals.push(v[i])));
+  const n=vals.length;if(!n)return{n,avg:null,sd:null,maxSame:0};
+  const avg=vals.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(vals.reduce((a,b)=>a+(b-avg)**2,0)/n),cnt={};
+  vals.forEach(x=>cnt[x]=(cnt[x]||0)+1);
+  return{n,avg,sd,maxSame:Math.max(...Object.values(cnt))};
+}
+function viol(st){let x=0;if(st.avg==null)return 0;
+  if(T.avgMin!=null&&st.avg<T.avgMin)x+=T.avgMin-st.avg;if(T.avgMax!=null&&st.avg>T.avgMax)x+=st.avg-T.avgMax;
+  if(T.sdMin!=null&&st.sd<T.sdMin)x+=T.sdMin-st.sd;if(T.sdMax!=null&&st.sd>T.sdMax)x+=st.sd-T.sdMax;return x}
+function lt(a,b){for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]<b[i];return false}
+function fitHL(order){
+  const k=JSON.stringify([order,S.locks,S.round,S.avoidLow]);
+  if(fitCache.k===k)return fitCache;
+  const step=Math.max(1,(T.max-T.min)/100),mid=T.avgMin!=null&&T.avgMax!=null?(T.avgMin+T.avgMax)/2:null;
+  let best=null;
+  for(let hi=T.max;hi>=T.min-1e-9;hi-=step)for(let lo=T.min;lo<=hi+1e-9;lo+=step){
+    const st=stat(order,gvals(order,hi,lo));
+    const key=[Math.round(viol(st)*1000),S.avoidLow&&T.low!=null&&lo<T.low?1:0,-(hi-lo),mid==null||st.avg==null?0:Math.abs(st.avg-mid)];
+    if(!best||lt(key,best.key))best={key,hi:rnd(hi),lo:rnd(lo)};
+  }
+  fitCache={k,hi:best.hi,lo:best.lo};return fitCache;
+}
+function scoresFor(order){
+  let hi=S.hi,lo=S.lo;if(S.fit&&order.length){const f=fitHL(order);hi=f.hi;lo=f.lo}
+  return{hi,lo,v:gvals(order,hi,lo)};
+}
+const minChars=sc=>T.low!=null&&sc!=null&&sc<T.low?Math.max(T.lowChars,T.commentReq?1:0):(T.commentReq?1:0);
+const clen=id=>(S.comments[id]||'').trim().length;
+function needComment(id,sc){const m=minChars(sc);return m>0&&clen(id)<m?m:0}
+function band(v){if(v==null)return 'var(--line)';const r=(v-T.min)/((T.max-T.min)||1);return r>=.8?'var(--b1)':r>=.6?'var(--b2)':r>=.4?'var(--b3)':r>=.2?'var(--b4)':'var(--b5)'}
+
+function calc(){
+  const {hi,lo,v}=scoresFor(S.order),score={},rank={};let r=1;
+  S.order.forEach((g,i)=>{g.forEach(id=>{score[id]=v[i];rank[id]=r});r+=g.length});
+  const st=stat(S.order,v),need=[];
+  S.order.forEach((g,i)=>g.forEach(id=>{const m=needComment(id,v[i]);if(m)need.push({id,m})}));
+  let inv=-1;for(let i=1;i<v.length;i++)if(v[i]>v[i-1]){inv=i;break}
+  const ranked=S.order.reduce((a,g)=>a+g.length,0),target=T.songs.length-S.excluded.length;
+  const checks=[];
+  checks.push({ok:S.pool.length===0,t:'全曲を順位に入れた',d:S.pool.length?'未評価 '+S.pool.length+'曲':'未評価 0'});
+  if(T.avgMin!=null||T.avgMax!=null)checks.push({ok:st.avg!=null&&inRange(st.avg,T.avgMin,T.avgMax),t:'平均点 '+rangeTxt(T.avgMin,T.avgMax),d:st.avg==null?'—':st.avg.toFixed(2)});
+  if(T.sdMin!=null||T.sdMax!=null)checks.push({ok:st.sd!=null&&inRange(st.sd,T.sdMin,T.sdMax),t:'標準偏差 '+rangeTxt(T.sdMin,T.sdMax),d:st.sd==null?'—':st.sd.toFixed(2)});
+  if(!T.ties)checks.push({ok:st.maxSame<=1,t:'同点なし',d:st.maxSame>1?'同点あり':'OK'});
+  else if(T.maxTie!=null)checks.push({ok:st.maxSame<=T.maxTie,t:'同じ点数は'+T.maxTie+'曲まで',d:'最大 '+st.maxSame+'曲'});
+  checks.push({ok:need.length===0,t:T.commentReq?'コメント':'低得点コメント',d:need.length?need.length+'曲 不足':'OK',need});
+  if(inv>=0)checks.push({ok:false,t:'固定した点数の逆転',d:(inv+1)+'番目のカードが上より高得点'});
+  checks.push({ok:!!S.evaluator.trim(),t:'評価者名',d:S.evaluator.trim()||'未入力',name:true});
+  return{hi,lo,v,score,rank,...st,need,ranked,target,checks,allOk:checks.every(c=>c.ok)&&ranked>0};
+}
+const inRange=(x,a,b)=>(a==null||x>=a-1e-9)&&(b==null||x<=b+1e-9);
+const rangeTxt=(a,b)=>(a??'')+'〜'+(b??'');
+
+/* ================= 操作（履歴つき） ================= */
+const snap=()=>JSON.stringify({order:S.order,pool:S.pool,excluded:S.excluded,locks:S.locks,fit:S.fit,avoidLow:S.avoidLow,hi:S.hi,lo:S.lo,round:S.round});
+function commit(fn){const b=snap();fn();if(snap()!==b){hist.push(b);if(hist.length>300)hist.shift();redo=[]}render()}
+function undo(){if(!hist.length)return;redo.push(snap());Object.assign(S,JSON.parse(hist.pop()));render();toast('元に戻しました')}
+function redoF(){if(!redo.length)return;hist.push(snap());Object.assign(S,JSON.parse(redo.pop()));render()}
+const gIndex=id=>S.order.findIndex(g=>g.includes(id));
+function removeEverywhere(id){
+  S.pool=S.pool.filter(x=>x!==id);S.excluded=S.excluded.filter(x=>x!==id);
+  const i=gIndex(id);if(i>=0){S.order[i]=S.order[i].filter(x=>x!==id);if(!S.order[i].length)S.order.splice(i,1)}
+}
+function toPool(id,front=true){removeEverywhere(id);delete S.locks[id];front?S.pool.unshift(id):S.pool.push(id)}
+function toRank(id,idx){removeEverywhere(id);S.order.splice(Math.max(0,Math.min(S.order.length,idx)),0,[id])}
+function exclude(id){removeEverywhere(id);delete S.locks[id];S.excluded.push(id)}
+function moveGroup(from,to){const g=S.order.splice(from,1)[0];if(to>from)to--;S.order.splice(Math.max(0,Math.min(S.order.length,to)),0,g)}
+function mergeInto(ids,ti){const tg=S.order[ti];if(!tg)return;
+  if(lockOf(tg)!=null)ids.forEach(id=>delete S.locks[id]);
+  ids.forEach(id=>{if(tg.includes(id))return;removeEverywhere(id);});
+  const t2=S.order.find(g=>g===tg);t2.push(...ids.filter(id=>!t2.includes(id)))}
+function splitOut(id){const i=gIndex(id);if(i<0||S.order[i].length<2)return;S.order[i]=S.order[i].filter(x=>x!==id);delete S.locks[id];S.order.splice(i+1,0,[id])}
+
+/* ================= 描画 ================= */
+function render(){
+  if(!T)return;
+  const c=calc();
+  renderHead(c);renderPool();renderRank(c);renderPanel(c);
+  if($('mSubmit').classList.contains('on'))renderSubmit(c);
+  if($('mSet').classList.contains('on'))renderSettings(c);
+  save();
+  return c;
+}
+function renderHead(c){
+  $('hChips').hidden=false;$('prog').hidden=false;$('hdSpacer').hidden=true;
+  const hasA=T.avgMin!=null||T.avgMax!=null,aok=c.avg!=null&&inRange(c.avg,T.avgMin,T.avgMax);
+  $('cAvg').className='hchip'+(c.avg==null||!hasA?'':aok?' ok':' ng');
+  $('cAvg').innerHTML='<b>'+(c.avg==null?'—':c.avg.toFixed(1))+'</b><small>平均</small>'+(c.avg!=null&&hasA?(aok?ic('check',12,{sw:3}):ic('alert',12,{sw:3})):'');
+  $('cAvg').style.color=c.avg!=null&&hasA?(aok?'#4fd39b':'#ff8fb5'):'';
+  $('cAvg').querySelector('b').style.color='var(--headInk)';
+  $('cRange').innerHTML='<b>'+(c.ranked?fmt(c.hi)+'→'+fmt(c.lo):'—')+'</b><small>配点'+(S.fit?'（自動）':'')+'</small>';
+  const pct=c.target?c.ranked/c.target*100:0;
+  $('prog').querySelector('i').style.width=pct+'%';
+  $('prog').querySelector('span').textContent=c.ranked+'/'+c.target;
+  $('btnUndo').disabled=!hist.length;$('btnRedo').disabled=!redo.length;$('btnSet').disabled=false;
+  $('btnSubmit').disabled=false;
+}
+function meta(s){return[T.useCN?s.cn:'',T.team?s.team:''].filter(Boolean).join(' ・ ')}
+function favBtn(id){const on=!!S.fav[id];return `<button class="fav" data-fav="${esc(id)}" aria-pressed="${on}" aria-label="${on?'お気に入りを外す':'お気に入りに追加'}">${ic('star',18,{fill:on,sw:1.8})}</button>`}
+function renderPool(){
+  const q=query.trim().toLowerCase(),hit=id=>{if(!q)return true;const s=SM[id];return[s.title,s.cn,s.team].some(x=>String(x||'').toLowerCase().includes(q))};
+  $('poolCount').textContent=S.pool.length;
+  document.querySelectorAll('.fchip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===poolF));
+  const favN=Object.keys(S.fav).filter(id=>S.fav[id]).length;
+  document.querySelector('.fchip[data-f=fav]').innerHTML=ic('star',13,{fill:true,sw:1.8})+'<span>'+favN+'</span>';
+  document.querySelector('.fchip[data-f=fav]').style.color=poolF==='fav'?'':'var(--acc)';
+  document.querySelector('.fchip[data-f=exc]').innerHTML=ic('ban',13)+'<span>除外 '+S.excluded.length+'</span>';
+  const L=$('poolList');L.classList.toggle('compact',!!S.compact);
+  if(poolF==='exc'){
+    L.innerHTML=S.excluded.length?S.excluded.filter(hit).map(id=>{const s=SM[id],m=meta(s);return `<div class="exr"><div class="body"><button class="op" data-open="${esc(id)}"><span class="tt"><span class="t">${esc(s.title)}</span></span>${m?`<span class="nm">${esc(m)}</span>`:''}</button></div><button class="sbtn" data-unexc="${esc(id)}">${ic('restore',15)}戻す</button></div>`}).join('')
+      :`<div class="empty">${ic('ban',40,{sw:1.6})}<b>除外した曲はありません</b>曲の詳細から「評価から除外」できます</div>`;
+    return;
+  }
+  let ids=S.pool;if(poolF==='fav')ids=ids.filter(id=>S.fav[id]);ids=ids.filter(hit);
+  if(!S.pool.length){L.innerHTML=`<div class="empty">${ic('box',48,{sw:1.5})}<b>未評価はありません</b>${S.order.length?'全曲を順位に入れました。右上の「提出」へ':''}</div>`;return}
+  if(!ids.length){L.innerHTML=`<div class="empty">${ic('search',40,{sw:1.6})}<b>該当する曲がありません</b></div>`;return}
+  L.innerHTML=ids.map(id=>{const s=SM[id],m=meta(s);return `<div class="card pc" data-pid="${esc(id)}"><div class="body"><button class="op" data-open="${esc(id)}"><span class="tt"><span class="t">${esc(s.title)}</span></span>${m?`<span class="nm">${esc(m)}</span>`:''}</button></div>${favBtn(id)}<button class="grip" data-src="pool:${esc(id)}" aria-label="${esc(s.title)}を順位の最後に追加（ドラッグで位置を指定）">${ic('grip',17,{fill:true,sw:1})}</button></div>`}).join('');
+}
+function renderRank(c){
+  $('rankCount').textContent=c.ranked;
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.view==='c')===!!S.compact));
+  $('needC').innerHTML=c.need.length?`<button class="needc" data-open="${esc(c.need[0].id)}">${ic('msg',13)}要コメント ${c.need.length}</button>`:'';
+  const L=$('rankList');L.classList.toggle('compact',!!S.compact);
+  if(!S.order.length){L.innerHTML=`<div class="empty">${ic('grip',40,{fill:true,sw:1})}<b>ここに曲をドラッグ</b>左の未評価から、良いと思う順に並べていきます</div>`;return}
+  L.innerHTML=S.order.map((g,i)=>{
+    const sc=c.v[i],rk=c.rank[g[0]],lk=lockOf(g)!=null,bad=g.some(id=>needComment(id,sc));
+    const ops=g.map(id=>{const s=SM[id],m=meta(s),fv=S.fav[id];
+      return `<button class="op" data-open="${esc(id)}"><span class="tt">${fv?`<span style="color:var(--acc)">${ic('star',13,{fill:true,sw:1.6,label:'お気に入り'})}</span>`:''}<span class="t">${esc(s.title)}</span>${needComment(id,sc)?`<span style="color:var(--ng)">${ic('msg',13,{label:'コメント不足'})}</span>`:''}</span>${m?`<span class="nm">${esc(m)}</span>`:''}</button>`}).join('');
+    return `<div class="card grp${g.length>1?' tieg':''}${bad?' bad':''}" data-g="${i}"><span class="strip" style="background:${band(sc)}"></span><span class="rk${rk<=3?' top':''}">${rk}</span><div class="body">${g.length>1?`<span class="tie">同点 ×${g.length}</span>`:''}${ops}</div><span class="sc">${lk?`<span class="lk">${ic('lock',13,{label:'固定'})}</span>`:''}${fmt(sc)}</span><button class="grip" data-src="rank:${i}" aria-label="${esc(SM[g[0]].title)}を移動（ドラッグ、または上下キー）">${ic('grip',17,{fill:true,sw:1})}</button></div>`;
+  }).join('');
+}
+
+/* ================= 詳細パネル ================= */
+function openPanel(id){openId=id;pTab='c';$('scrim').classList.add('on');$('panel').classList.add('on');$('panel').setAttribute('aria-hidden','false');render();setTimeout(()=>$('pClose')?.focus(),50)}
+function closePanel(){openId=null;$('panel').classList.remove('on');$('panel').setAttribute('aria-hidden','true');if(!document.querySelector('.modal.on'))$('scrim').classList.remove('on')}
+function renderPanel(c){
+  const P_=$('panel');if(!openId||!SM[openId]){if(openId)closePanel();return}
+  const id=openId,s=SM[id],gi=gIndex(id),inRank=gi>=0,inPool=S.pool.includes(id),inExc=S.excluded.includes(id);
+  const sc=inRank?c.score[id]:null,m=minChars(sc),n=clen(id),need=m>0&&n<m;
+  const g=inRank?S.order[gi]:null,lk=inRank&&lockOf(g)!=null;
+  const where=inRank?c.rank[id]+'位 ・ '+fmt(sc)+'点'+(g.length>1?'（同点）':''):inPool?'未評価':'評価除外';
+  const tags=[T.useCN?s.cn:'',T.team?s.team:''].filter(Boolean).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
+  let body='';
+  if(pTab==='c'){
+    body=`<div class="flabel">提出されるコメント${m?'<span class="req">必須</span>':''}<span class="cnt${need?' ng':''}" id="pCnt">${n}${m>1?' / '+m:''}字</span></div>
+<textarea id="pComment" class="${need?'ng':''}" aria-label="提出されるコメント" placeholder="感想や評価の理由">${esc(S.comments[id]||'')}</textarea>
+<p class="hint${need?' ng':''}" id="pHint">${hintTxt(sc,n)}</p>`;
+  }else if(pTab==='m'){
+    body=`<div class="flabel">譜面メモ<span class="cnt">自分用・提出されません</span></div><textarea id="pMemo" aria-label="譜面メモ" placeholder="気づいたこと、2周目で確認したいことなど">${esc(S.memos[id]||'')}</textarea>`;
+  }else{
+    body=inRank?`<div class="lockbox"><div style="flex:1"><b style="font-size:14px">この点数で固定</b><p class="hint">固定した曲を基準に、他の曲を等間隔で配り直します${g.length>1?'（同点の曲もまとめて固定）':''}</p></div><label class="sw"><input type="checkbox" id="pLock" ${lk?'checked':''} aria-label="点数を固定"><span></span></label></div>
+<div class="lockbox" style="justify-content:space-between"><span style="font-size:13px;font-weight:700">固定する点数</span><div class="stepper"><button id="pMinus" aria-label="減らす" ${lk?'':'disabled'}>${ic('minus',18)}</button><input id="pLockV" type="number" inputmode="decimal" step="${S.round?1:.1}" min="${T.min}" max="${T.max}" value="${fmt(sc)}" ${lk?'':'disabled'} aria-label="固定する点数"><button id="pPlus" aria-label="増やす" ${lk?'':'disabled'}>${ic('plus',18)}</button></div></div>`
+      :`<p class="hint">順位に入れると点数を固定できます。</p>`;
+  }
+  let acts='';
+  if(inRank){
+    acts+=`<button data-pa="up" ${gi===0?'disabled':''}>${ic('up',16)}上へ</button><button data-pa="down" ${gi===S.order.length-1?'disabled':''}>${ic('down',16)}下へ</button>`;
+    acts+=g.length>1?`<button data-pa="split">${ic('unlink',16)}同点から外す</button>`:`<button data-pa="tie" ${gi===0?'disabled':''}>${ic('link',16)}上の曲と同点</button>`;
+    acts+=`<button data-pa="pool">${ic('back',16)}未評価に戻す</button><button class="danger" data-pa="exc">${ic('ban',16)}評価から除外</button>`;
+  }else if(inPool){
+    acts+=`<button class="pri" data-pa="add">${ic('plus',16)}順位の最後に追加</button><button class="danger" data-pa="exc">${ic('ban',16)}評価から除外</button>`;
+  }else if(inExc){
+    acts+=`<button data-pa="unexc">${ic('restore',16)}評価に戻す（未評価へ）</button>`;
+  }
+  P_.innerHTML=`<div class="ph"><div style="flex:1"><div class="meta">${esc(where)}</div><h2 id="pTitle">${esc(s.title)}</h2><div class="tags">${tags}</div></div>
+<button class="ib star" id="pFav" aria-pressed="${!!S.fav[id]}" aria-label="${S.fav[id]?'お気に入りを外す':'お気に入りに追加'}">${ic('star',24,{fill:!!S.fav[id],sw:1.8})}</button>
+<button class="ib" id="pClose" aria-label="閉じる">${ic('x',22)}</button></div>
+<div class="tabs" role="tablist"><button role="tab" data-tab="c" aria-selected="${pTab==='c'}">${ic('msg',15)}コメント${need?`<span class="bdg" style="height:16px;min-width:16px;font-size:10px">!</span>`:''}</button><button role="tab" data-tab="m" aria-selected="${pTab==='m'}">${ic('pen',15)}メモ</button><button role="tab" data-tab="l" aria-selected="${pTab==='l'}">${ic('lock',15)}点数固定</button></div>
+${body}<div class="pacts">${acts}</div>`;
+}
+function hintTxt(sc,n){
+  const m=minChars(sc);
+  if(T.low!=null&&sc!=null&&sc<T.low)return n<m?`${T.low}点未満の曲は${m}字以上が必要です（あと${m-n}字）`:`${T.low}点未満の条件（${m}字以上）を満たしています`;
+  if(T.commentReq)return n?'入力済み':'コメントは必須です';
+  return T.low!=null?`${T.low}点未満になると${T.lowChars}字以上が必要です`:'任意';
+}
+$('panel').addEventListener('click',e=>{
+  const id=openId;if(!id)return;
+  if(e.target.closest('#pClose'))return closePanel();
+  if(e.target.closest('#pFav')){S.fav[id]?delete S.fav[id]:S.fav[id]=true;render();return}
+  const tb=e.target.closest('[data-tab]');if(tb){pTab=tb.dataset.tab;render();return}
+  if(e.target.closest('#pMinus')||e.target.closest('#pPlus')){const d=(S.round?1:.1)*(e.target.closest('#pPlus')?1:-1),gi=gIndex(id);if(gi<0)return;
+    const cur=lockOf(S.order[gi]);if(cur==null)return;commit(()=>setLock(gi,cur+d));return}
+  const a=e.target.closest('[data-pa]');if(!a||a.disabled)return;
+  const gi=gIndex(id),title=SM[id].title;
+  switch(a.dataset.pa){
+    case'up':commit(()=>moveGroup(gi,gi-1));break;
+    case'down':commit(()=>moveGroup(gi,gi+2));break;
+    case'tie':commit(()=>mergeInto(S.order[gi].slice(),gi-1));break;
+    case'split':commit(()=>splitOut(id));break;
+    case'pool':commit(()=>toPool(id));toast('「'+title+'」を未評価に戻しました',true);break;
+    case'exc':commit(()=>exclude(id));toast('「'+title+'」を評価から除外しました',true);break;
+    case'unexc':commit(()=>toPool(id));toast('「'+title+'」を未評価に戻しました',true);break;
+    case'add':commit(()=>toRank(id,S.order.length));toast('「'+title+'」を'+(S.order.reduce((a,g)=>a+g.length,0))+'位に追加',true);break;
+  }
+});
+function setLock(gi,v){const g=S.order[gi];g.forEach(x=>delete S.locks[x]);S.locks[g[0]]=rnd(Math.min(T.max,Math.max(T.min,v)))}
+$('panel').addEventListener('change',e=>{
+  const id=openId,gi=gIndex(id);if(gi<0)return;
+  if(e.target.id==='pLock'){const on=e.target.checked;commit(()=>{if(on)setLock(gi,calc().v[gi]);else S.order[gi].forEach(x=>delete S.locks[x])})}
+  if(e.target.id==='pLockV'){const v=Number(e.target.value);if(e.target.value===''||!Number.isFinite(v))return render();commit(()=>setLock(gi,v))}
+});
+$('panel').addEventListener('input',e=>{
+  const id=openId;if(!id)return;
+  if(e.target.id==='pMemo'){S.memos[id]=e.target.value;save();return}
+  if(e.target.id!=='pComment')return;
+  S.comments[id]=e.target.value;
+  const c=calc(),sc=c.score[id]??null,m=minChars(sc),n=clen(id),need=m>0&&n<m;
+  $('pCnt').textContent=n+(m>1?' / '+m:'')+'字';$('pCnt').className='cnt'+(need?' ng':'');
+  e.target.className=need?'ng':'';$('pHint').textContent=hintTxt(sc,n);$('pHint').className='hint'+(need?' ng':'');
+  renderHead(c);renderRank(c);save();
+});
+
+/* ================= 一覧のクリック ================= */
+document.addEventListener('click',e=>{
+  if(suppressClick){suppressClick=false;e.preventDefault();e.stopPropagation();return}
+  const fv=e.target.closest('[data-fav]');if(fv){const id=fv.dataset.fav;S.fav[id]?delete S.fav[id]:S.fav[id]=true;render();return}
+  const ue=e.target.closest('[data-unexc]');if(ue){const id=ue.dataset.unexc;commit(()=>toPool(ue.dataset.unexc));toast('「'+SM[id].title+'」を未評価に戻しました',true);return}
+  const op=e.target.closest('[data-open]');if(op&&!e.target.closest('#panel')){openPanel(op.dataset.open);return}
+  const gr=e.target.closest('.grip');if(gr&&gr.dataset.src.startsWith('pool:')&&!drag){/* キーボード／タップで最後に追加 */
+    if(e.detail===0){const id=gr.dataset.src.slice(5);commit(()=>toRank(id,S.order.length));toast('「'+SM[id].title+'」を'+S.order.reduce((a,g)=>a+g.length,0)+'位に追加',true)}
+  }
+},true);
+document.addEventListener('keydown',e=>{
+  const gr=e.target.closest?.('.grip[data-src^="rank:"]');
+  if(gr&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const i=+gr.dataset.src.slice(5),ni=e.key==='ArrowUp'?i-1:i+1;if(ni<0||ni>=S.order.length)return;
+    commit(()=>moveGroup(i,e.key==='ArrowUp'?i-1:i+2));document.querySelector(`.grip[data-src="rank:${ni}"]`)?.focus();return}
+  if(e.key==='Escape'){if(openId)closePanel();else closeModals()}
+});
+document.querySelectorAll('.fchip').forEach(b=>b.addEventListener('click',()=>{poolF=b.dataset.f;renderPool()}));
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{S.compact=b.dataset.view==='c';render()}));
+$('q').addEventListener('input',e=>{query=e.target.value;renderPool()});
+
+/* ================= ドラッグ ================= */
+function clearMarks(){document.querySelectorAll('.m-before,.m-after,.m-merge').forEach(x=>x.classList.remove('m-before','m-after','m-merge'));$('rankList').classList.remove('drop-end');$('poolCol').classList.remove('drop-pool')}
+function startDrag(src,x,y,pid,el){
+  const [kind,key]=[src.slice(0,4),src.slice(5)];
+  const ids=kind==='pool'?[key]:S.order[+key].slice();
+  drag={kind,key,ids,x,y,pid,el,tgt:null,iv:setInterval(autoScroll,16)};
+  el?.classList.add('dragging');
+  const gh=$('ghost');gh.querySelector('b').textContent=ids.map(id=>SM[id].title).join(' / ');gh.querySelector('span').textContent=kind==='pool'?'順位へドラッグ':'移動先へドラッグ';
+  gh.style.display='block';moveGhost();try{navigator.vibrate?.(15)}catch(_){}
+}
+function moveGhost(){const gh=$('ghost');gh.style.transform=`translate(${drag.x+14}px,${drag.y-22}px) rotate(-2deg)`}
+function hitTest(){
+  const {x,y}=drag,el=document.elementFromPoint(x,y);if(!el)return null;
+  const g=el.closest('#rankList .grp');
+  if(g){const r=g.getBoundingClientRect(),f=(y-r.top)/r.height,gi=+g.dataset.g;return{mode:f<.28?'before':f>.72?'after':'merge',gi,el:g}}
+  if(el.closest('#rankCol')){const L=$('rankList'),items=L.querySelectorAll('.grp');
+    if(items.length&&y<items[0].getBoundingClientRect().top)return{mode:'before',gi:0,el:items[0]};
+    return{mode:'end',gi:S.order.length}}
+  if(el.closest('#poolCol')&&drag.kind==='rank')return{mode:'pool'};
+  return null;
+}
+function applyDrop(order,t){
+  /* order を書き換えずに新しい order を返す（プレビュー用にも使う） */
+  const o=order.map(g=>g.slice()),ids=drag.ids;
+  let ti=t.gi;
+  if(drag.kind==='rank'){const from=+drag.key;if(t.mode==='merge'&&ti===from)return null;o.splice(from,1);if(ti>from)ti--;}
+  else{ids.forEach(id=>{for(const g of o){const k=g.indexOf(id);if(k>=0)g.splice(k,1)}})}
+  const o2=o.filter(g=>g.length);
+  if(t.mode==='merge'){if(!o[ti])return null;o[ti].push(...ids);return o.filter(g=>g.length)}
+  const pos=t.mode==='after'?ti+1:t.mode==='end'?o2.length:ti;
+  o.splice(Math.min(pos,o.length),0,ids.slice());return o.filter(g=>g.length);
+}
+function updateTarget(){
+  const t=hitTest(),d=drag;
+  const same=d.tgt&&t&&d.tgt.mode===t.mode&&d.tgt.gi===t.gi;
+  if(same)return;clearMarks();d.tgt=t;
+  const gh=$('ghost').querySelector('span');
+  if(!t){gh.textContent=d.kind==='pool'?'順位へドラッグ':'移動先へドラッグ';return}
+  if(t.mode==='pool'){$('poolCol').classList.add('drop-pool');gh.textContent='未評価に戻す';return}
+  if(t.mode==='end')$('rankList').classList.add('drop-end');else t.el.classList.add('m-'+t.mode);
+  const no=applyDrop(S.order,t);if(!no){gh.textContent='—';return}
+  const {v}=scoresFor(no);let r=1,ri=null,sv=null;
+  no.forEach((g,i)=>{if(g.includes(d.ids[0])){ri=r;sv=v[i]}r+=g.length});
+  gh.textContent=(t.mode==='merge'?'同点で':'')+ri+'位に入る ・ 予想 '+fmt(sv)+'点';
+}
+function autoScroll(){
+  if(!drag)return;const {x,y}=drag;let moved=false;
+  for(const L of[$('rankList'),$('poolList')]){const r=L.getBoundingClientRect();if(x<r.left||x>r.right)continue;
+    const m=56;if(y<r.top+m&&y>r.top-40){L.scrollTop-=Math.ceil((r.top+m-y)/5);moved=true}else if(y>r.bottom-m&&y<r.bottom+40){L.scrollTop+=Math.ceil((y-r.bottom+m)/5);moved=true}}
+  if(moved){drag.tgt=null;updateTarget()}
+}
+function endDrag(cancel){
+  if(!drag)return;const d=drag;clearInterval(d.iv);clearMarks();$('ghost').style.display='none';d.el?.classList.remove('dragging');drag=null;
+  if(cancel||!d.tgt)return;
+  const t=d.tgt,title=SM[d.ids[0]].title;
+  if(t.mode==='pool'){commit(()=>{d.ids.forEach(id=>toPool(id))});toast('「'+title+'」'+(d.ids.length>1?'など':'')+'を未評価に戻しました',true);return}
+  const no=(()=>{drag=d;const r=applyDrop(S.order,t);drag=null;return r})();if(!no)return;
+  commit(()=>{const ids=new Set(no.flat());S.order=no;S.pool=S.pool.filter(id=>!ids.has(id))});
+  if(d.kind==='pool'){const c=calc();toast('「'+title+'」を'+c.rank[d.ids[0]]+'位に追加'+(t.mode==='merge'?'（同点）':''),true)}
+}
+let press=null;
+document.addEventListener('pointerdown',e=>{
+  if(!T||e.button>0)return;
+  const gr=e.target.closest('.grip');
+  if(gr){e.preventDefault();const el=gr.closest('.card');try{gr.setPointerCapture(e.pointerId)}catch(_){}
+    press={pid:e.pointerId,x:e.clientX,y:e.clientY,src:gr.dataset.src,el,armed:true,grip:true};return}
+  const op=e.target.closest('.card .op');
+  if(op){const card=op.closest('.card'),src=card.dataset.pid?'pool:'+card.dataset.pid:'rank:'+card.dataset.g;
+    press={pid:e.pointerId,x:e.clientX,y:e.clientY,src,el:card,armed:false,grip:false,tm:setTimeout(()=>{if(press&&!drag){suppressClick=true;startDrag(press.src,press.x,press.y,press.pid,press.el);updateTarget()}},380)}}
+},true);
+addEventListener('pointermove',e=>{
+  if(drag&&e.pointerId===drag.pid){drag.x=e.clientX;drag.y=e.clientY;moveGhost();updateTarget();return}
+  if(!press||e.pointerId!==press.pid)return;
+  const dist=Math.hypot(e.clientX-press.x,e.clientY-press.y);
+  if(press.grip&&dist>4){startDrag(press.src,e.clientX,e.clientY,press.pid,press.el);press=null;updateTarget()}
+  else if(!press.grip&&dist>8){clearTimeout(press.tm);press=null}
+});
+addEventListener('pointerup',e=>{
+  if(drag&&e.pointerId===drag.pid){endDrag(false);press=null;return}
+  if(press&&e.pointerId===press.pid){clearTimeout(press.tm);
+    if(press.grip&&press.src.startsWith('pool:')){const id=press.src.slice(5);commit(()=>toRank(id,S.order.length));toast('「'+SM[id].title+'」を'+S.order.reduce((a,g)=>a+g.length,0)+'位に追加',true)}
+    press=null}
+});
+addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.pid)endDrag(true);if(press){clearTimeout(press.tm);press=null}});
+document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.card'))e.preventDefault()});
+
+/* ================= トースト ================= */
+function toast(msg,withUndo){
+  const t=$('toast');t.querySelector('span').textContent=msg;t.querySelector('button').hidden=!withUndo;t.classList.add('on');
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),withUndo?5000:2200);
+}
+$('toast').querySelector('button').addEventListener('click',()=>{$('toast').classList.remove('on');undo()});
+
+/* ================= モーダル ================= */
+function openModal(id){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('on'));$(id).classList.add('on');$('scrim').classList.add('on');setTimeout(()=>$(id).querySelector('button,input')?.focus(),30)}
+function closeModals(){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('on'));if(!openId)$('scrim').classList.remove('on')}
+$('scrim').addEventListener('click',()=>{if(document.querySelector('.modal.on'))closeModals();else closePanel()});
+const mclose=t=>`<button class="ib" data-close aria-label="閉じる">${ic('x',22)}</button>`;
+document.addEventListener('click',e=>{if(e.target.closest('.modal [data-close]'))closeModals()});
+
+/* 提出 */
+function ring(p){const C=2*Math.PI*50,d=C*Math.min(1,p);return `<svg width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="進捗 ${Math.round(p*100)}%"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--soft)" stroke-width="12"/><circle cx="60" cy="60" r="50" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${d} ${C}" transform="rotate(-90 60 60)"/><text x="60" y="68" text-anchor="middle" font-size="26" font-weight="800" fill="currentColor">${Math.round(p*100)}%</text></svg>`}
+function csvOut(c){
+  const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const head=['format_version','tournament_id','evaluator_name','song_id','song_title','rank','score','comment','excluded','favorite'];
+  const rows=T.songs.map(s=>{const ex=S.excluded.includes(s.id),r=c.rank[s.id];return[T.ver,T.id,S.evaluator.trim(),s.id,s.title,r??'',r?fmt(c.score[s.id]):'',S.comments[s.id]||'',ex?'TRUE':'FALSE',S.fav[s.id]?'TRUE':'FALSE']});
+  return '\uFEFF'+[head,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
+}
+function renderSubmit(c){
+  const M=$('mSubmit'),keep=document.activeElement?.id==='evName';
+  const p=c.target?c.ranked/c.target:0,favN=Object.keys(S.fav).filter(k=>S.fav[k]).length;
+  const rows=c.checks.map((k,i)=>{const col=k.ok?'var(--ok)':'var(--ng)';
+    let sub='';if(!k.ok&&k.need&&k.need.length)sub=`<div class="sub-list">${k.need.map(n=>`<button data-open="${esc(n.id)}"><span>${esc(SM[n.id].title)}</span><span>${clen(n.id)}/${n.m}字</span></button>`).join('')}</div>`;
+    return `<div class="chk${k.ok?'':' ng'}"><span class="dot" style="background:${col}">${k.ok?ic('check',13,{sw:3.2}):ic('alert',14,{sw:3.2})}</span><span class="tx">${esc(k.t)}</span><span class="dt">${esc(k.d)}</span></div>${sub}`}).join('');
+  if(keep){M.querySelector('#chkList').innerHTML=rows;M.querySelector('#btnCopy').disabled=!c.allOk;M.querySelector('#btnDl').disabled=!c.allOk;M.querySelector('#outCsv').value=csvOut(c);return}
+  M.innerHTML=`<div class="mh"><h2 id="mSubT">提出前チェック</h2>${mclose()}</div>
+<div class="subtop">${ring(p)}<div class="stats">順位 <b>${c.ranked}</b> ・ 除外 <b>${S.excluded.length}</b> ・ 未評価 <b>${S.pool.length}</b><br><span style="color:var(--acc);display:inline-flex;vertical-align:-2px">${ic('star',14,{fill:true,sw:1.6})}</span> お気に入り <b>${favN}</b><br>平均 <b>${c.avg==null?'—':c.avg.toFixed(2)}</b> ・ 標準偏差 <b>${c.sd==null?'—':c.sd.toFixed(2)}</b></div></div>
+<div id="chkList" style="margin-top:6px">${rows}</div>
+<div class="fld"><label for="evName" class="flabel">評価者名<span class="req">必須</span></label><input id="evName" autocomplete="nickname" placeholder="名前を入力" value="${esc(S.evaluator)}"></div>
+<div class="mbtns"><button class="pri" id="btnCopy" ${c.allOk?'':'disabled'}>${ic('copy',18)}結果をコピー</button><button id="btnDl" ${c.allOk?'':'disabled'}>${ic('download',18)}CSVで保存</button></div>
+<p class="hint" id="copyMsg" style="margin-top:6px">${c.allOk?'コピーまたは保存して、主催者に送ってください。':'すべての項目が緑のチェックになると提出できます。'}</p>
+<details><summary>提出データを表示</summary><textarea id="outCsv" readonly aria-label="提出用CSV"></textarea></details>`;
+  M.querySelector('#outCsv').value=csvOut(c);
+}
+$('btnSubmit').addEventListener('click',()=>{if(!T)return;openModal('mSubmit');renderSubmit(calc())});
+$('mSubmit').addEventListener('input',e=>{if(e.target.id==='evName'){S.evaluator=e.target.value;const c=calc();renderSubmit(c);save()}});
+$('mSubmit').addEventListener('click',async e=>{
+  const op=e.target.closest('[data-open]');if(op){closeModals();openPanel(op.dataset.open);return}
+  const c=calc();
+  if(e.target.closest('#btnCopy')){const txt=csvOut(c).replace(/^\uFEFF/,'');
+    try{await navigator.clipboard.writeText(txt);$('copyMsg').textContent='コピーしました。主催者に送ってください。'}
+    catch(_){const d=$('mSubmit').querySelector('details');d.open=true;$('outCsv').select();$('copyMsg').textContent='自動コピーできませんでした。下の欄を長押し／選択してコピーしてください。'}}
+  if(e.target.closest('#btnDl')){try{const b=new Blob([csvOut(c)],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(T.name+'_'+(S.evaluator.trim()||'評価')+'.csv').replace(/[\\/:*?"<>|]/g,'_');document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);$('copyMsg').textContent='CSVを保存しました。'}catch(_){$('copyMsg').textContent='この環境では保存できません。「結果をコピー」を使ってください。'}}
+});
+
+/* 設定 */
+function renderSettings(c){
+  const M=$('mSet'),sw=(id,on,t,d,dis)=>`<div class="srow"><div class="tx"><b>${t}</b><small>${d}</small></div><label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''} ${dis?'disabled':''} aria-label="${t}"><span></span></label></div>`;
+  if(M.contains(document.activeElement)&&document.activeElement.type==='number')return;
+  M.innerHTML=`<div class="mh"><h2 id="mSetT">配点の設定</h2>${mclose()}</div>
+${sw('sFit',S.fit,'条件に自動フィット',(T.avgMin!=null||T.avgMax!=null?'平均点の条件（'+rangeTxt(T.avgMin,T.avgMax)+'）に収まるよう':'')+'1位と最下位の点数を自動で決めます')}
+${T.low!=null?sw('sLow',S.avoidLow,T.low+'点未満をなるべく作らない',T.lowChars+'字コメントが必要な曲を減らします（自動フィット時）',!S.fit):''}
+${sw('sRound',S.round,'整数に丸める','曲数が多いと同点が出ます')}
+<div class="numrow"><label>1位 <input type="number" id="sHi" value="${fmt(c.ranked?c.hi:S.hi)}" min="${T.min}" max="${T.max}" step="${S.round?1:.1}" ${S.fit?'disabled':''}></label><label>最下位 <input type="number" id="sLo" value="${fmt(c.ranked?c.lo:S.lo)}" min="${T.min}" max="${T.max}" step="${S.round?1:.1}" ${S.fit?'disabled':''}></label><small class="hint" style="align-self:center">${S.fit?'自動フィット中':'範囲 '+T.min+'〜'+T.max}</small></div>
+<div class="srow"><div class="tx"><b>表示</b><small>コンパクトでは名義を隠して1行にします</small></div><div class="seg" role="group" aria-label="表示"><button data-sview="n" aria-pressed="${!S.compact}">通常</button><button data-sview="c" aria-pressed="${!!S.compact}">コンパクト</button></div></div>
+<div class="mbtns"><button id="sCoach">${ic('help',18)}使い方を見る</button><button id="sCsv">${ic('file',18)}別のCSVを読み込む</button><button class="danger" id="sReset">${ic('trash',18)}最初からやり直す</button></div>`;
+}
+$('btnSet').addEventListener('click',()=>{if(!T)return;openModal('mSet');renderSettings(calc())});
+$('mSet').addEventListener('change',e=>{
+  const id=e.target.id;
+  if(id==='sFit'){const c=calc();commit(()=>{S.fit=e.target.checked;if(!S.fit){S.hi=c.hi;S.lo=c.lo}})}
+  if(id==='sLow')commit(()=>S.avoidLow=e.target.checked);
+  if(id==='sRound')commit(()=>{S.round=e.target.checked;for(const k in S.locks)S.locks[k]=rnd(S.locks[k]);S.hi=rnd(S.hi);S.lo=rnd(S.lo)});
+  if(id==='sHi'||id==='sLo'){const v=Number(e.target.value);if(e.target.value===''||!Number.isFinite(v))return render();
+    commit(()=>{S[id==='sHi'?'hi':'lo']=rnd(Math.min(T.max,Math.max(T.min,v)));if(S.hi<S.lo)[S.hi,S.lo]=[S.lo,S.hi]})}
+  renderSettings(calc());
+});
+$('mSet').addEventListener('click',e=>{
+  const v=e.target.closest('[data-sview]');if(v){S.compact=v.dataset.sview==='c';render();renderSettings(calc());return}
+  if(e.target.closest('#sCoach')){closeModals();openCoach()}
+  if(e.target.closest('#sCsv')){closeModals();$('file').click()}
+  if(e.target.closest('#sReset')){
+    $('mConfirm').innerHTML=`<div class="mh"><h2 id="mConT">最初からやり直しますか？</h2></div><p style="margin:0;color:var(--sub);font-size:14px;line-height:1.7">並び順・点数の固定・除外・お気に入り・コメント・メモをすべて消して、全曲を未評価に戻します。この操作は元に戻せません。</p><div class="mbtns"><button data-close>やめる</button><button class="danger" id="cYes">${ic('trash',18)}すべて消去する</button></div>`;
+    openModal('mConfirm')}
+});
+$('mConfirm').addEventListener('click',e=>{if(e.target.closest('#cYes')){const ev=S.evaluator;S=fresh();S.evaluator=ev;hist=[];redo=[];closeModals();closePanel();render();toast('最初からやり直しました')}});
+
+/* 使い方 */
+const COACH=[
+ {t:'未評価から順位へ',d:'左の曲を、右端の持ち手（点が6つのボタン）で右の「順位」へドラッグします。曲名を長押ししても持てます。持ち手をタップすると、順位の最後に入ります。',i:'grip'},
+ {t:'並べると点数が決まる',d:'順位に入れた曲だけで、1位から最下位まで等間隔に点数が割り振られます。カードの真ん中に重ねると同点になります。',i:'sliders'},
+ {t:'タップで詳細',d:'曲名をタップすると、コメント・メモ・点数の固定・除外ができます。間違えたら上部の「元に戻す」で戻せます。',i:'msg'},
+ {t:'提出',d:'全曲を順位に入れ、チェックがすべて緑になったら、右上の「提出」から結果をコピーして主催者に送ります。',i:'send'}];
+function openCoach(){coachStep=0;renderCoach();openModal('mCoach')}
+function renderCoach(){const s=COACH[coachStep],last=coachStep===COACH.length-1;
+  $('mCoach').innerHTML=`<div class="coach"><div style="display:flex;justify-content:space-between;align-items:center"><small style="color:var(--sub);font-weight:700">使い方 ${coachStep+1} / ${COACH.length}</small>${mclose()}</div>
+<div style="width:72px;height:72px;border-radius:20px;background:var(--tint);color:var(--accInk);display:flex;align-items:center;justify-content:center;margin:6px auto 12px">${ic(s.i,34,s.i==='grip'?{fill:true,sw:1}:{})}</div>
+<h3 id="mCoachT">${s.t}</h3><p>${s.d}</p><div class="dots">${COACH.map((_,i)=>`<i class="${i===coachStep?'on':''}"></i>`).join('')}</div>
+<div class="mbtns"><button id="coSkip">${last?'閉じる':'スキップ'}</button><button class="pri" id="coNext">${last?'はじめる':'次へ'}</button></div></div>`}
+$('mCoach').addEventListener('click',e=>{
+  if(e.target.closest('#coNext')){if(coachStep<COACH.length-1){coachStep++;renderCoach();$('coNext').focus()}else{LS.set('evaltool:coach','1');closeModals()}}
+  if(e.target.closest('#coSkip')||e.target.closest('[data-close]')){LS.set('evaltool:coach','1');closeModals()}
+});
+$('btnHelp').addEventListener('click',openCoach);
+
+/* ================= 上部・読み込み ================= */
+$('btnUndo').innerHTML=ic('undo',20);$('btnRedo').innerHTML=ic('redo',20);$('btnHelp').innerHTML=ic('help',20);$('btnSet').innerHTML=ic('sliders',20);
+$('btnSubmit').innerHTML=ic('send',15)+'提出';$('searchIc').innerHTML=ic('search',14);$('fileIc').innerHTML=ic('file',18);
+$('btnUndo').addEventListener('click',undo);$('btnRedo').addEventListener('click',redoF);
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName)){e.preventDefault();e.shiftKey?redoF():undo()}});
+async function readFile(f){try{load(await f.text());$('err').textContent=''}catch(err){$('err').textContent='読み込めませんでした：'+err.message;toast('CSVを読み込めませんでした')}}
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)readFile(f);e.target.value=''});
+for(const el of[$('drop'),document.body]){
+  el.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files')){e.preventDefault();$('drop').classList.add('over')}});
+  el.addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+  el.addEventListener('drop',e=>{if(!e.dataTransfer?.files?.length)return;e.preventDefault();$('drop').classList.remove('over');readFile(e.dataTransfer.files[0])});
+}
+$('btnStack').addEventListener('click',()=>{document.body.classList.add('stack');LS.set('evaltool:stack','1')});
+if(LS.get('evaltool:stack'))document.body.classList.add('stack');
+try{const last=LS.get('evaltool:last');if(last)load(last)}catch(_){}
+}
+</script>
+</body>
+</html>
